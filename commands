@@ -1,0 +1,32 @@
+# Commands (llama.cpp a1798caa4)
+
+Check each against your Termux history; lines marked (verify) were not visible in full in the screenshots.
+```bash
+pkg update && pkg upgrade
+pkg install git cmake clang make wget
+git clone https://github.com/ggml-org/llama.cpp
+cd llama.cpp
+git checkout a1798caa4
+cmake -B build
+cmake --build build --config Release -j 4
+mkdir -p ~/models && cd ~/models
+wget https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+wget https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q8_0.gguf
+cd ~/llama.cpp
+## first generation (verify tool and flags)
+./build/bin/llama-completion -m ~/models/qwen2.5-0.5b-instruct-q4_k_m.gguf -t 4 -n 64 -no-cnv -p "Write one polite sentence asking a teacher for more time."
+## thread sweep
+for q in q4_k_m:q4 q8_0:q8; do ./build/bin/llama-bench -m ~/models/qwen2.5-0.5b-instruct-${q%:*}.gguf -p 128 -n 128 -t 1,2,4,6,8 -r 3 -oe jsonl 2> ~/${q#*:}_samples.jsonl | tee ~/${q#*:}_bench.txt; sleep 150; done
+## TTFT and peak RAM
+for q in q4_k_m q8_0; do
+./build/bin/llama-bench -m ~/models/qwen2.5-0.5b-instruct-$q.gguf -p 20,100,300 -n 0 -t 4 -r 3 | tee ~/${q}_ttft.txt
+sleep 60
+./build/bin/llama-bench -m ~/models/qwen2.5-0.5b-instruct-$q.gguf -p 128 -n 128 -t 4 -r 1 > /dev/null 2>&1 &
+PID=$!
+while kill -0 $PID 2>/dev/null; do grep VmHWM /proc/$PID/status; sleep 0.2; done | tail -1 | tee ~/${q}_ram.txt
+sleep 60
+done
+## heat test (verify)
+./build/bin/llama-bench -m ~/models/qwen2.5-0.5b-instruct-q4_k_m.gguf -p 0 -n 256 -t 4 -r 5 -oe jsonl 2> ~/heat_samples.jsonl
+## English vs Hindi: add your exact command here (saved output: ~/lang.txt)
+```
